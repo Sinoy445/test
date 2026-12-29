@@ -1,0 +1,53 @@
+<style>
+body{font-family:Arial;max-width:800px;margin:30px auto}
+table{border-collapse:collapse;width:100%}
+td,th{border:1px solid #ccc;padding:8px;text-align:left}
+.High{background:#f8d0d0}.Medium{background:#ffe9bf}.Low{background:#d5efd5}
+.card{display:inline-block;padding:12px 28px;margin-right:8px}
+</style>
+
+<h1>Churn dashboard</h1>
+
+@foreach ($counts as $level => $n)
+  <div class="card {{ $level }}">{{ $level }}: <b>{{ $n }}</b></div>
+@endforeach
+<p>Counts cover scored customers only.</p>
+
+<form method="GET" action="/">
+  <input name="id" value="{{ $id }}" placeholder="Customer ID">
+  <button>Search</button>
+</form>
+
+@if ($error) <p>{{ $error }}</p> @endif
+
+@if ($detail)
+  <h2>{{ $id }}: {{ round($detail['probability'] * 100, 1) }}% risk</h2>
+  <form method="POST" action="/predict/{{ $id }}">@csrf <button>Save score</button></form>
+  <h3>What raises this score</h3>
+  <table>
+    <tr><th>Factor</th><th>This customer</th><th>Typical loyal customer</th><th>Effect</th></tr>
+    @foreach ($detail['reasons'] as $r)
+      <tr><td>{{ $r['feature'] }}</td><td>{{ $r['value'] }}</td><td>{{ $r['typical'] }}</td><td>+{{ $r['points'] }} points</td></tr>
+    @endforeach
+  </table>
+@endif
+
+<h2>Top 20 at-risk customers</h2>
+<table>
+  <tr><th>Customer</th><th>Risk score</th><th>Level</th></tr>
+  @foreach ($risks as $r)
+    @php($level = $r['probability'] >= 0.7 ? 'High' : ($r['probability'] >= 0.4 ? 'Medium' : 'Low'))
+    <tr class="{{ $level }}">
+      <td><a href="/?id={{ $r['customer_id'] }}">{{ $r['customer_id'] }}</a></td>
+      <td>{{ round($r['probability'] * 100, 1) }}%</td><td>{{ $level }}</td>
+    </tr>
+  @endforeach
+</table>
+
+<h2>Customers</h2>
+@foreach ($customers as $c)
+  @php($c = (array) $c)
+  <form method="POST" action="/predict/{{ $c['customer_id'] }}">
+    @csrf <button>Predict</button> {{ $c['customer_id'] }}
+  </form>
+@endforeach

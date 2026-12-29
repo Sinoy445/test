@@ -1,0 +1,47 @@
+import joblib
+import pandas as pd
+from sklearn.compose import make_column_transformer, make_column_selector
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import classification_report, roc_auc_score
+from sklearn.model_selection import train_test_split, cross_val_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import OneHotEncoder
+from xgboost import XGBClassifier
+
+df = pd.read_csv("telco.csv")
+df["TotalCharges"] = pd.to_numeric(df["TotalCharges"], errors="coerce").fillna(0)
+X = df.drop(columns=["customerID", "Churn"])
+y = (df["Churn"] == "Yes").astype(int)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, stratify=y, random_state=42)
+ratio = (y_train == 0).sum() / (y_train == 1).sum()
+
+models = {
+    "random_forest": RandomForestClassifier(
+        n_estimators=300, min_samples_leaf=5,
+        class_weight="balanced", random_state=42),
+    "xgboost": XGBClassifier(
+        n_estimators=200, max_depth=3, learning_rate=0.05,
+        scale_pos_weight=ratio, random_state=42),
+}
+
+results = {}
+for name, model in models.items():
+    prep = make_column_transformer(
+        (OneHotEncoder(handle_unknown="ignore"),
+         make_column_selector(dtype_exclude="number")),
+        remainder="passthrough")
+    pipe = make_pipeline(prep, model)
+    score = cross_val_score(pipe, X_train, y_train, cv=5, scoring="roc_auc").mean()
+    pipe.fit(X_train, y_train)
+    results[name] = (score, pipe)
+    print(name, "cross-validation AUC:", round(score, 3))
+
+best = max(results, key=lambda n: results[n][0])
+pipe = results[best][1]
+print("Selected:", best)
+print(classification_report(y_test, pipe.predict(X_test)))
+print("Test AUC:", roc_auc_score(y_test, pipe.predict_proba(X_test)[:, 1]))
+
+joblib.dump({"name": best, "model": pipe}, "model.joblib")

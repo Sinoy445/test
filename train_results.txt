@@ -1,0 +1,13 @@
+random_forest cross-validation AUC: 0.847
+xgboost cross-validation AUC: 0.845
+Selected: random_forest
+              precision    recall  f1-score   support
+
+           0       0.90      0.75      0.82      1035
+           1       0.53      0.78      0.63       374
+
+    accuracy                           0.76      1409
+   macro avg       0.72      0.76      0.72      1409
+weighted avg       0.80      0.76      0.77      1409
+
+Test AUC: 0.8417370637319486

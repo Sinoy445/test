@@ -1,0 +1,37 @@
+<?php
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\{DB, Http, Route};
+
+Route::get('/', function (Request $request) {
+    $customers = DB::table('customer_profiles')->limit(50)->get();
+    $all = DB::table('latest_predictions')->where('bucket', 'all')->get()
+        ->map(fn ($r) => (array) $r)->sortByDesc('probability');
+
+    $counts = [
+        'High' => $all->filter(fn ($r) => $r['probability'] >= 0.7)->count(),
+        'Medium' => $all->filter(fn ($r) => $r['probability'] >= 0.4 && $r['probability'] < 0.7)->count(),
+        'Low' => $all->filter(fn ($r) => $r['probability'] < 0.4)->count(),
+    ];
+    $risks = $all->take(20);
+
+    $id = strtoupper(trim((string) $request->query('id')));
+    $detail = null;
+    $error = null;
+    if ($id !== '') {
+        $res = Http::get('http://127.0.0.1:8001/explain/'.rawurlencode($id));
+        if ($res->successful()) {
+            $detail = $res->json();
+        } else {
+            $error = $res->status() === 404 ? 'Customer not found' : 'The API returned an error';
+        }
+    }
+
+    return view('home', compact('customers', 'risks', 'counts', 'id', 'detail', 'error'));
+});
+
+Route::post('/predict/{id}', function (string $id) {
+    Http::post('http://127.0.0.1:8001/predict/'.rawurlencode($id))->throw();
+
+    return redirect('/?id='.urlencode($id));
+});

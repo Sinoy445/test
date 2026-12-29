@@ -1,0 +1,47 @@
+import json
+from datetime import datetime, timezone
+import joblib
+import pandas as pd
+from cassandra.cluster import Cluster
+from fastapi import FastAPI, HTTPException
+
+app = FastAPI()
+saved = joblib.load("model.joblib")
+db = Cluster(["192.168.106.132"]).connect("churn")
+
+@app.post("/predict/{cid}")
+def predict(cid: str):
+    row = db.execute(
+        "SELECT features FROM customer_profiles WHERE customer_id=%s", (cid,)).one()
+    if row is None:
+        raise HTTPException(404, "Unknown customer")
+    data = pd.DataFrame([json.loads(row.features)])
+    p = float(saved["model"].predict_proba(data)[0, 1])
+    db.execute(
+        "INSERT INTO predictions_by_customer (customer_id, predicted_at, model, probability) "
+        "VALUES (%s, %s, %s, %s)",
+        (cid, datetime.now(timezone.utc), saved["name"], p))
+    db.execute(
+        "INSERT INTO latest_predictions (bucket, customer_id, probability) VALUES ('all', %s, %s)",
+        (cid, p))
+    return {"customer_id": cid, "probability": p, "model": saved["name"]}
+
+ref = pd.read_csv("telco.csv")
+ref["TotalCharges"] = pd.to_numeric(ref["TotalCharges"], errors="coerce").fillna(0)
+stayed = ref[ref["Churn"] == "No"].drop(columns=["customerID", "Churn"])
+typical = {c: float(stayed[c].median()) if pd.api.types.is_numeric_dtype(stayed[c])
+           else stayed[c].mode()[0] for c in stayed}
+
+@app.get("/explain/{cid}")
+def explain(cid: str):
+    row = db.execute("SELECT features FROM customer_profiles WHERE customer_id=%s", (cid,)).one()
+    if row is None:
+        raise HTTPException(404, "Unknown customer")
+    data = json.loads(row.features)
+    names = [k for k in data if k in typical and data[k] != typical[k]]
+    variants = [data] + [{**data, k: typical[k]} for k in names]
+    p = saved["model"].predict_proba(pd.DataFrame(variants))[:, 1]
+    effects = [{"feature": k, "value": data[k], "typical": typical[k],
+                "points": round(float(p[0] - p[i + 1]) * 100, 1)} for i, k in enumerate(names)]
+    effects = sorted([e for e in effects if e["points"] > 0], key=lambda e: -e["points"])[:5]
+    return {"probability": float(p[0]), "reasons": effects}

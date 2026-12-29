@@ -1,0 +1,17 @@
+import json
+import pandas as pd
+from cassandra.cluster import Cluster
+
+df = pd.read_csv("telco.csv")
+df["TotalCharges"] = pd.to_numeric(df["TotalCharges"], errors="coerce").fillna(0)
+
+cluster = Cluster(["192.168.106.132"])
+db = cluster.connect("churn")
+q = db.prepare("INSERT INTO customer_profiles (customer_id, features, churn) VALUES (?, ?, ?)")
+
+for row in df.to_dict("records"):
+    cid, label = row.pop("customerID"), row.pop("Churn")
+    db.execute(q, (cid, json.dumps(row), label))
+
+print(len(df), "customers imported")
+cluster.shutdown()
